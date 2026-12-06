@@ -24,6 +24,8 @@
 package org.owasp.validator.html.scan;
 
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.owasp.validator.html.Policy;
 import org.owasp.validator.html.model.Attribute;
@@ -58,6 +60,26 @@ public class Constants {
 
     public static final Set<String> rawTextTagNames =
             Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(rawTextTags)));
+
+    /*
+     * Browsers end a comment at "--!>" as well as at "-->", and read "<!-->"
+     * and "<!--->" as complete empty comments, while the parser only ends a
+     * comment at "-->". Whatever follows one of those endings in a preserved
+     * comment would be read back by the browser as markup (mutation XSS).
+     */
+    private static final Pattern browserCommentEnd = Pattern.compile("^-?>|--!?>");
+
+    /**
+     * Cuts the text of a comment that is going to be preserved at the point
+     * where a browser would end the comment, so nothing after it is emitted.
+     *
+     * @param comment The text of the comment, without its delimiters.
+     * @return The part of the text a browser reads as the comment's content.
+     */
+    static String truncateAtBrowserCommentEnd(String comment) {
+        Matcher matcher = browserCommentEnd.matcher(comment);
+        return matcher.find() ? comment.substring(0, matcher.start()) : comment;
+    }
 
     static {
         Attribute paramNameAttr = new Attribute("name", Arrays.asList(Policy.ANYTHING_REGEXP), Collections.<String>emptyList(), null, null );

@@ -132,6 +132,8 @@ public class MagicSAXFilter extends DefaultFilter implements XMLDocumentFilter {
 			// PRESERVE_COMMENTS setting.
 			if (value != null) {
                 value = conditionalDirectives.matcher(value).replaceAll("");
+				// Never keep text a browser would read past the comment's end.
+				value = Constants.truncateAtBrowserCommentEnd(value);
 				super.comment(new XMLString(value.toCharArray(), 0, value.length()), augs);
 			}
 		}

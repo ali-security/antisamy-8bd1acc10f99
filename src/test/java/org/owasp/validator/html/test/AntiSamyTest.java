@@ -1514,4 +1514,68 @@ static final String test33 = "<html>\n"
         assertThat(as.scan("<div><!-- comment --></div>", revised, AntiSamy.SAX).getCleanHTML(),
                 containsString("<!-- comment -->"));
     }
+
+    @Test
+    public void testBangCommentsWhenPreservingComments() throws ScanException, PolicyException {
+        // Concern is that when preserving comments, certain endings of comments would be
+        // misinterpreted.
+        TestPolicy revised = policy.cloneWithDirective(Policy.PRESERVE_COMMENTS, "true");
+        assertThat(
+            as.scan("<!--<div/>--!><img src=x onerror=mxss(1)> <li>--></p>", revised, AntiSamy.DOM)
+                .getCleanHTML(),
+            not(containsString("mxss")));
+        assertThat(
+            as.scan("<!--<div/>--!><img src=x onerror=mxss(1)> <li>--></p>", revised, AntiSamy.SAX)
+                .getCleanHTML(),
+            not(containsString("mxss")));
+        assertThat(
+            as.scan(
+                    "<!--<div/>--><img src=x onerror=mxss(1)> <li>--></p><input/>",
+                    revised,
+                    AntiSamy.DOM)
+                .getCleanHTML(),
+            not(containsString("mxss")));
+        assertThat(
+            as.scan(
+                    "<!--<div/>--><img src=x onerror=mxss(1)> <li>--></p><input/>",
+                    revised,
+                    AntiSamy.SAX)
+                .getCleanHTML(),
+            not(containsString("mxss")));
+    }
+
+    @Test
+    public void testCommentsEndedEarlyByBrowsersWhenPreservingComments() throws ScanException, PolicyException {
+        // Browsers end a comment at "--!>" and read "<!-->" and "<!--->" as complete empty comments,
+        // so a preserved comment must not carry markup past any of those endings.
+        // Each payload is paired with the comment a browser reads before the markup.
+        String[][] payloads = {
+            {"<!--><img src=x onerror=mxss(1)>-->", null},
+            {"<!---><img src=x onerror=mxss(1)>-->", null},
+            {"<div><!--<div/>--!><img src=x onerror=mxss(1)> <li>--></div>", "<!--<div/>-->"},
+            {"<div><!--><img src=x onerror=mxss(1)>--></div>", "<!---->"},
+            {"<div><!---><img src=x onerror=mxss(1)>--></div>", "<!---->"},
+            {"<div><!--a---!><img src=x onerror=mxss(1)>--></div>", "<!--a--->"},
+            {"<div><!--a--<![if IE]>!><img src=x onerror=mxss(1)>--></div>", "<!--a-->"}
+        };
+
+        TestPolicy revised = policy.cloneWithDirective(Policy.PRESERVE_COMMENTS, "true");
+
+        for (String[] payload : payloads) {
+            String crDom = as.scan(payload[0], revised, AntiSamy.DOM).getCleanHTML();
+            String crSax = as.scan(payload[0], revised, AntiSamy.SAX).getCleanHTML();
+            assertThat(crDom, not(containsString("mxss")));
+            assertThat(crSax, not(containsString("mxss")));
+            if (payload[1] != null) {
+                assertThat(crDom, containsString(payload[1]));
+                assertThat(crSax, containsString(payload[1]));
+            }
+        }
+
+        // Comments that browsers do not end early are still preserved.
+        assertThat(as.scan("<div><!-- a --! b --></div>", revised, AntiSamy.DOM).getCleanHTML(),
+                containsString("<!-- a --! b -->"));
+        assertThat(as.scan("<div><!-- a --! b --></div>", revised, AntiSamy.SAX).getCleanHTML(),
+                containsString("<!-- a --! b -->"));
+    }
 }
