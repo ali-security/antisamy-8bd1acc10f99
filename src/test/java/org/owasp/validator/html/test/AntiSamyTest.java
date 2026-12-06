@@ -1463,4 +1463,55 @@ static final String test33 = "<html>\n"
         assertThat(as.scan(input, revised2, AntiSamy.DOM).getCleanHTML(), not(containsString("javascript")));
         assertThat(as.scan(input, revised2, AntiSamy.SAX).getCleanHTML(), not(containsString("javascript")));
     }
+
+    @Test
+    public void testRawTextProcessingWhenPreservingComments() throws ScanException, PolicyException {
+        // Concern is that when preserving comments, certain tags would get their content badly parsed
+        // due to mutation XSS.
+        String[] payloads = {
+            "<noscript><!--</noscript><img src=x onerror=mxss(1)>-->",
+            "<textarea/><!--</textarea><img src=x onerror=mxss(1)>-->",
+            "<xmp/><!--</xmp><img src=x onerror=mxss(1)>-->"
+        };
+
+        TestPolicy revised = policy.cloneWithDirective(Policy.PRESERVE_COMMENTS, "true");
+        Tag tag = new Tag("xmp", Collections.<String, Attribute>emptyMap(), Policy.ACTION_VALIDATE);
+        revised = revised.addTagRule(tag);
+
+        for (String payload : payloads) {
+            assertThat(
+                as.scan(payload, revised, AntiSamy.DOM).getCleanHTML(), not(containsString("mxss")));
+            assertThat(
+                as.scan(payload, revised, AntiSamy.SAX).getCleanHTML(), not(containsString("mxss")));
+        }
+    }
+
+    @Test
+    public void testCommentsInsideRawTextElementsWhenPreservingComments() throws ScanException, PolicyException {
+        // Browsers parse the content of these elements as text, so a comment the parser placed inside
+        // one of them must not be preserved: its content could close the element and inject markup.
+        String[] payloads = {
+            "<noscript/><!--</noscript><img src=x onerror=mxss(1)>-->",
+            "<title/><!--</title><img src=x onerror=mxss(1)>-->",
+            "<noembed><!--</noembed><img src=x onerror=mxss(1)>-->",
+            "<textarea/><b><!--</textarea><img src=x onerror=mxss(1)>--></b>"
+        };
+
+        TestPolicy revised = policy.cloneWithDirective(Policy.PRESERVE_COMMENTS, "true");
+        Tag tag = new Tag("noembed", Collections.<String, Attribute>emptyMap(), Policy.ACTION_VALIDATE);
+        revised = revised.addTagRule(tag);
+
+        for (String payload : payloads) {
+            assertThat(
+                as.scan(payload, revised, AntiSamy.DOM).getCleanHTML(), not(containsString("mxss")));
+            assertThat(
+                as.scan(payload, revised, AntiSamy.SAX).getCleanHTML(), not(containsString("mxss")));
+        }
+
+        // Comments outside of those elements are still preserved.
+        assertThat(as.scan("<div><!-- comment --></div>", revised, AntiSamy.DOM).getCleanHTML(),
+                containsString("<!-- comment -->"));
+        assertThat(as.scan("<div><!-- comment --></div>", revised, AntiSamy.SAX).getCleanHTML(),
+                containsString("<!-- comment -->"));
+    }
 }

@@ -46,6 +46,19 @@ public class Constants {
     	"iframe", "script", "link"
     };
 
+    /*
+     * Elements whose content browsers parse as raw text, so markup such as a
+     * comment nested inside them in the parsed tree is not read back as such
+     * from the serialized output.
+     */
+    private static final String[] rawTextTags = {
+        "iframe", "noembed", "noframes", "noscript", "plaintext", "script",
+        "style", "textarea", "title", "xmp"
+    };
+
+    public static final Set<String> rawTextTagNames =
+            Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(rawTextTags)));
+
     static {
         Attribute paramNameAttr = new Attribute("name", Arrays.asList(Policy.ANYTHING_REGEXP), Collections.<String>emptyList(), null, null );
         Attribute paramValueAttr = new Attribute("value", Arrays.asList(Policy.ANYTHING_REGEXP), Collections.<String>emptyList(), null, null );
