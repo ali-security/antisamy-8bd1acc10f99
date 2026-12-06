@@ -1,0 +1,99 @@
+# Build and test workflow authored for the sealed build: upstream (nahsra/antisamy 1.5.8)
+# ships no GitHub Actions CI. It mirrors the README's "mvn package" with the toolchain the
+# 1.5.8 release was built with (Maven 3.5.3 on JDK 1.8, per the published jar's manifest).
+name: seal-build
+
+on:
+  workflow_dispatch:
+    inputs:
+      test-filter:
+        description: "Surefire -Dtest selector; empty runs the full suite"
+        required: false
+        default: ""
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      MAVEN_VERSION: 3.5.3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 8
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "8"
+          cache: maven
+
+      - name: Cache Maven ${{ env.MAVEN_VERSION }}
+        id: maven-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/apache-maven-${{ env.MAVEN_VERSION }}
+          key: apache-maven-${{ env.MAVEN_VERSION }}-${{ runner.os }}
+
+      - name: Install Maven ${{ env.MAVEN_VERSION }}
+        if: steps.maven-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL "https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz" -o /tmp/maven.tar.gz
+          tar -xzf /tmp/maven.tar.gz -C ~
+
+      - name: Put Maven on PATH
+        run: |
+          echo "$HOME/apache-maven-${MAVEN_VERSION}/bin" >> "$GITHUB_PATH"
+
+      - name: Toolchain versions
+        run: |
+          java -version
+          mvn -version
+
+      - name: Build and test (mvn package)
+        run: |
+          if [ -n "${{ inputs.test-filter }}" ]; then
+            mvn -B -V package -Dtest="${{ inputs.test-filter }}" -DfailIfNoTests=false
+          else
+            mvn -B -V package
+          fi
+
+      - name: Test summary
+        if: always()
+        run: |
+          shopt -s nullglob
+          reports=(target/surefire-reports/TEST-*.xml)
+          if [ ${#reports[@]} -eq 0 ]; then
+            echo "No surefire reports found"
+            exit 0
+          fi
+          python3 - "${reports[@]}" <<'EOF'
+          import sys, xml.etree.ElementTree as ET
+          total = fail = err = skip = 0
+          skipped = []
+          for path in sys.argv[1:]:
+              root = ET.parse(path).getroot()
+              total += int(root.get("tests", 0))
+              fail += int(root.get("failures", 0))
+              err += int(root.get("errors", 0))
+              skip += int(root.get("skipped", 0))
+              for tc in root.iter("testcase"):
+                  s = tc.find("skipped")
+                  if s is not None:
+                      reason = s.get("message") or (s.text or "").strip() or "no reason given by runner"
+                      skipped.append("%s.%s: %s" % (tc.get("classname"), tc.get("name"), reason))
+          print("=== Surefire summary ===")
+          print("Tests run: %d, Passed: %d, Failures: %d, Errors: %d, Skipped: %d"
+                % (total, total - fail - err - skip, fail, err, skip))
+          for line in skipped:
+              print("SKIPPED " + line)
+          EOF
+
+      - name: Upload jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: antisamy-jar
+          path: |
+            target/antisamy-*.jar
+            !target/antisamy-*-sources.jar
+            !target/antisamy-*-javadoc.jar
+          if-no-files-found: error
